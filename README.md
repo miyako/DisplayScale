@@ -118,6 +118,9 @@ retain [LICENSE](LICENSE) and component redistribution notices. No third-party
 feature library is bundled; vendor tool4d is not redistributable in Resources.
 Compiler/runtime redistribution terms still require review.
 
+Icon artwork lives at `assets/logo.png`; `scripts/generate_icons.py` embeds it
+in `assets/logo.svg` and installs both in the component `Resources/`.
+
 ```sh
 python3 -m unittest discover -s tests -v
 python3 scripts/generate_icons.py --check

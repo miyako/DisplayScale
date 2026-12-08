@@ -127,31 +127,39 @@ class InitializerTests(unittest.TestCase):
 
 
 class IconTests(unittest.TestCase):
-    def test_png_is_real_rgba_and_exact_svg_payload(self):
+    def test_png_is_the_real_artwork_and_exact_svg_payload(self):
         import base64
         import struct
         import zlib
         name = json.loads((ROOT / "template.json").read_text())["repository"]
+        assets = ROOT / "assets"
         resources = ROOT / "component" / name / "Resources"
-        png = (resources / "logo.png").read_bytes()
+        png = (assets / "logo.png").read_bytes()
         self.assertEqual(png[:8], b"\x89PNG\r\n\x1a\n")
-        self.assertEqual(struct.unpack(">IIBBBBB", png[16:29]), (1024, 1024, 8, 6, 0, 0, 0))
+        width, height, depth, color, compression, filtering, interlace = struct.unpack(
+            ">IIBBBBB", png[16:29])
+        self.assertEqual((depth, color, compression, filtering, interlace), (8, 6, 0, 0, 0))
+        self.assertEqual(width, height)
+        self.assertGreaterEqual(width, 64)
         position = 8
-        compressed = b""
         kinds = []
         while position < len(png):
             length = struct.unpack(">I", png[position:position + 4])[0]
             kind = png[position + 4:position + 8]
             payload = png[position + 8:position + 8 + length]
-            checksum = struct.unpack(">I", png[position + 8 + length:position + 12 + length])[0]
+            end = position + 8 + length
+            checksum = struct.unpack(">I", png[end:end + 4])[0]
             self.assertEqual(checksum, zlib.crc32(kind + payload) & 0xffffffff)
             kinds.append(kind)
-            if kind == b"IDAT":
-                compressed += payload
-            position += length + 12
-        self.assertEqual(kinds, [b"IHDR", b"IDAT", b"IEND"])
-        self.assertEqual(len(zlib.decompress(compressed)), 1024 * (1 + 1024 * 4))
-        svg = ET.parse(resources / "logo.svg").getroot()
+            position = end + 4
+        self.assertEqual(kinds[0], b"IHDR")
+        self.assertEqual(kinds[-1], b"IEND")
+        self.assertIn(b"IDAT", kinds[1:-1])
+        self.assertEqual((resources / "logo.png").read_bytes(), png)
+        svg_bytes = (assets / "logo.svg").read_bytes()
+        self.assertEqual((resources / "logo.svg").read_bytes(), svg_bytes)
+        svg = ET.fromstring(svg_bytes)
+        self.assertEqual(svg.attrib["width"], "64")
         href = svg[0].attrib["{http://www.w3.org/1999/xlink}href"]
         self.assertTrue(href.startswith("data:image/png;base64,"))
         self.assertEqual(base64.b64decode(href.split(",", 1)[1], validate=True), png)
