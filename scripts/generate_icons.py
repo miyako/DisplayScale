@@ -13,7 +13,7 @@ PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 
 
 def validate_png(data):
-    """Require the real square RGBA artwork with intact chunk CRCs."""
+    """Require the real square 8-bit artwork with intact chunk CRCs."""
     if data[:8] != PNG_SIGNATURE:
         raise ValueError("icon source is not a PNG file")
     if len(data) < 33:
@@ -22,8 +22,10 @@ def validate_png(data):
         ">IIBBBBB", data[16:29])
     if width != height or not 64 <= width <= 4096:
         raise ValueError("icon source must be a square PNG between 64 and 4096 pixels")
-    if (depth, color, compression, filtering, interlace) != (8, 6, 0, 0, 0):
-        raise ValueError("icon source must be a non-interlaced 8-bit RGBA PNG")
+    if depth != 8 or interlace != 0 or compression != 0 or filtering != 0:
+        raise ValueError("icon source must be an 8-bit non-interlaced PNG")
+    if color not in (0, 2, 3, 4, 6):
+        raise ValueError("icon source has an unsupported PNG color type")
     position = 8
     kinds = []
     while position < len(data):
@@ -42,6 +44,8 @@ def validate_png(data):
         position = end + 4
     if kinds[:1] != [b"IHDR"] or kinds[-1:] != [b"IEND"] or b"IDAT" not in kinds[1:-1]:
         raise ValueError("icon source must contain IHDR, IDAT and IEND chunks")
+    if color == 3 and b"PLTE" not in kinds:
+        raise ValueError("icon source has a palette PNG without a PLTE chunk")
 
 
 def generate(root, check=False):
