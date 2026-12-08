@@ -16,3 +16,4 @@ component/*/Resources/bin/
 .DS_Store
 .tools/
 .initialize-*/
+tests/host/Project/DerivedData/*
