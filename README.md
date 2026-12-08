@@ -100,7 +100,7 @@ Strict UTF-8, protocol 2, **one JSON object plus LF**, including on Windows:
 | Command | Exit | Streams |
 | --- | --- | --- |
 | `display-scale monitors` | 0 | stdout `{"protocol":2,"platform":"windows"|"macos","monitors":[...]}`; empty stderr |
-| `display-scale --version` | 0 | stdout `{"protocol":2,"version":"0.1.5"}`; empty stderr |
+| `display-scale --version` | 0 | stdout `{"protocol":2,"version":"0.1.6"}`; empty stderr |
 | Invalid arguments | 2 | empty stdout; versioned error JSON on stderr |
 | Unsupported platform, API/awareness/topology/no-monitor failure | 3 | empty stdout; versioned error JSON on stderr |
 
