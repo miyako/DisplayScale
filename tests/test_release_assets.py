@@ -1,5 +1,6 @@
 """Publication verifies downloaded bytes and full host contracts; gh is always mocked."""
 import copy
+import hashlib
 import json
 from pathlib import Path
 import sys
@@ -188,7 +189,8 @@ class ReleaseAssetsTests(unittest.TestCase):
             "dmg": {"stapled": True, "validated": True, "sha256": release_assets.sha256(dmg)},
             "zip": {"stapled": False, "notarizedViaDMG": True, "origin": "final-mounted-accepted-DMG",
                     "sha256": self.report["artifact"]["sha256"]},
-            "signedFiles": [{"path": path, "verified": True} for path in (
+            "signedFiles": [{"path": path, "sha256": hashlib.sha256(path.encode()).hexdigest(),
+                             "verified": True} for path in (
                 "Resources/bin/macOS/example-cli", "Libraries/lib4d-arm64.dylib")],
         }
         signing = dmg.with_name(name + "-signing.json")
@@ -226,8 +228,17 @@ class ReleaseAssetsTests(unittest.TestCase):
         self.report["assets"][-1].update(
             sha256=release_assets.sha256(signing), bytes=signing.stat().st_size)
         self.save()
-        with self.assertRaisesRegex(ValueError, "verified CLI"):
+        with self.assertRaisesRegex(ValueError, "hashed, verified CLI"):
             self.verify(signed=True)
+        for update in ({"sha256": "0" * 63}, {"sha256": "A" * 64}, {"sha256": None}):
+            proof = copy.deepcopy(original)
+            proof["signedFiles"][0].update(update)
+            signing.write_text(json.dumps(proof))
+            self.report["assets"][-1].update(
+                sha256=release_assets.sha256(signing), bytes=signing.stat().st_size)
+            self.save()
+            with self.subTest(update=update), self.assertRaisesRegex(ValueError, "hashed, verified CLI"):
+                self.verify(signed=True)
 
     def test_legacy_prefixed_signing_proof_cannot_approve_new_release(self):
         signing, proof = self.signed_assets()

@@ -790,7 +790,11 @@ the helper does not pretend a source-host filename is its input contract.
 
 `accept_hosted.py --require-apple-signing` reruns actual host assertions against
 the final ZIP after signing. It revalidates original compiler provenance and
-binds all final asset hashes, refusing changes during host testing. Stable
+binds all final asset hashes, refusing changes during host testing. Signing
+replaces the executable bytes, so the final host stage accepts the component's
+CLI only when its SHA256 equals the hash recorded for that path in the verified
+signing proof; every unsigned artifact still has to match the native build
+manifest, and an altered signed CLI remains a failure. Stable
 outputs are `dist/<repository>.zip`, `.dmg`, `-signing.json` and
 `.acceptance.json`; the latter contains distinct source/compiler/unsigned-host/
 signing/final-host evidence. Signing timestamps and notarization are not

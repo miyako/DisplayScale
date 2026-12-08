@@ -583,7 +583,8 @@ def sign_release(root=ROOT, env=None, *, require_apple_signing=False):
                 "schema": 1, "version": config["version"], "sourceSHA": source_sha.lower(),
                 "releaseTag": tag,
                 "unsignedCompileInputSHA256": digest, "unsignedZIPHashSHA256": unsigned_hash,
-                "signedFiles": [{"path": path, "verified": True} for path in relative_paths],
+                "signedFiles": [{"path": path, "sha256": sha256(staged / path), "verified": True}
+                                for path in relative_paths],
                 "notarization": {"status": "Accepted", "submissionUUID": identifier},
                 "dmg": {"stapled": True, "validated": True, "sha256": sha256(dmg)},
                 "zip": {"sha256": sha256(final_zip), "stapled": False,

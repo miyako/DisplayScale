@@ -104,12 +104,14 @@ def accept(root, repository, tool4d, tag=None, require_apple_signing=False):
             {"path": "dist/" + asset.name, "sha256": sha256(asset), "bytes": asset.stat().st_size}
             for asset in assets]
         report["artifact"] = report["assets"][0]
+        signed = None
         if require_apple_signing:
-            step("signing_proof", lambda: verify_signing_proof(
+            proof = step("signing_proof", lambda: verify_signing_proof(
                 root, config, report["commit"], report["steps"]["compile"]["details"]["input_sha256"],
                 report["unsigned_artifact"]["sha256"], report["assets"]))
+            signed = {entry["path"]: entry["sha256"] for entry in proof["signedFiles"]}
         unpacked = unpack_for_test(root, archive)
-        compiled = step("compiled_host", lambda: test_4d(root, tool, unpacked))
+        compiled = step("compiled_host", lambda: test_4d(root, tool, unpacked, signed=signed))
         (output.parent / "compiled-host-status.json").write_text(json.dumps(compiled, indent=2) + "\n")
         if tool4d_host == "windows-x64":
             report["steps"]["windows_4d"] = {"status": "passed", "details": {

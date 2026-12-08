@@ -38,8 +38,10 @@ def verify_signing_proof(root, config, revision, compile_input, unsigned_hash, a
     signed = proof.get("signedFiles")
     if (not isinstance(signed, list) or not signed
             or any(not isinstance(entry, dict) or not isinstance(entry.get("path"), str)
+                   or not isinstance(entry.get("sha256"), str)
+                   or not re.fullmatch(r"[0-9a-f]{64}", entry["sha256"])
                    or entry.get("verified") is not True for entry in signed)):
-        raise ValueError("signing proof requires verified CLI and native Libraries")
+        raise ValueError("signing proof requires hashed, verified CLI and native Libraries")
     paths = [entry["path"] for entry in signed]
     cli = "Resources/bin/macOS/" + config["cli"]
     if (len(set(paths)) != len(paths)

@@ -454,6 +454,44 @@ class HostRunnerTests(unittest.TestCase):
             self.run_host()
         run.assert_not_called()
 
+    def signed_release_cli(self):
+        platform = "Windows" if runner.os.name == "nt" else "macOS"
+        name = self.config["cli"] + (".exe" if runner.os.name == "nt" else "")
+        return "/".join(("Resources/bin", platform, name)), self.source / "Resources/bin" / platform / name
+
+    def test_signing_proof_hash_accepts_the_resigned_release_cli(self):
+        relative, native = self.signed_release_cli()
+        native.write_bytes(b"resigned release executable")
+        signed = {relative: runner.sha256(native)}
+
+        def host(args, **kwargs):
+            request = json.loads(Path(next(arg.split("=", 1)[1] for arg in args
+                                           if arg.startswith("--user-param="))).read_text())
+            Path(request["status"]).write_text(json.dumps(valid_status(request["expectCompiled"])))
+            return subprocess.CompletedProcess(args, 0, "", "")
+
+        release = self.root / "release.4dbase"
+        shutil.copytree(self.source, release)
+        with patch.object(runner.subprocess, "run", side_effect=host):
+            status = runner.test_4d(self.root, "/fake/tool4d", release, signed=signed)
+        self.assertTrue(status["compiled"])
+        self.assertEqual(list(self.output.parent.glob("4D host *")), [])
+
+    def test_signing_proof_hash_must_match_the_release_cli(self):
+        relative, native = self.signed_release_cli()
+        native.write_bytes(b"resigned release executable")
+        release = self.root / "release.4dbase"
+        shutil.copytree(self.source, release)
+        with patch.object(runner.subprocess, "run") as run, self.assertRaisesRegex(
+                ValueError, "signing-proof-bound"):
+            runner.test_4d(self.root, "/fake/tool4d", release, signed={relative: "0" * 64})
+        run.assert_not_called()
+
+    def test_signed_hash_map_rejects_non_sha256_values(self):
+        for signed in ({"Resources/bin/macOS/cli": "bad"}, {"Resources/bin/macOS/cli": 1}, []):
+            with self.subTest(signed=signed), self.assertRaisesRegex(ValueError, "SHA256"):
+                runner.test_4d(self.root, "/fake/tool4d", None, signed=signed)
+
     def test_uninitialized_template_remains_forbidden(self):
         self.config["initialized"] = False
         (self.root / "template.json").write_text(json.dumps(self.config))

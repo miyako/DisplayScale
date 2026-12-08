@@ -1,4 +1,5 @@
 """Hosted orchestration failures must never produce accepted artifact evidence."""
+import hashlib
 import json
 from pathlib import Path
 import subprocess
@@ -31,8 +32,9 @@ class HostedAcceptanceTests(unittest.TestCase):
             record(self.root, target, executable, True, "synthetic test compiler")
         self.host_calls = []
 
-    def host(self, root, tool, component=None):
+    def host(self, root, tool, component=None, *, signed=None):
         self.host_calls.append(component is not None)
+        self.signed_host_inputs = getattr(self, "signed_host_inputs", []) + [signed]
         return {"success": True, "finished": True, "compiled": component is not None}
 
     def accept(self, signed=False, subprocess_run=None, host="macos-arm64", tag="0.1.0"):
@@ -166,7 +168,8 @@ class HostedAcceptanceTests(unittest.TestCase):
                     "unsignedCompileInputSHA256": self.fixture.status["input_sha256"],
                     "unsignedZIPHashSHA256": unsigned["sha256"],
                     "hostValidation": "required-after-signing",
-                    "signedFiles": [{"path": path, "verified": True} for path in (
+                    "signedFiles": [{"path": path, "sha256": hashlib.sha256(path.encode()).hexdigest(),
+                                     "verified": True} for path in (
                         "Resources/bin/macOS/example-cli", "Libraries/lib4d-arm64.dylib")],
                     "notarization": {"status": "Accepted",
                                      "submissionUUID": "12345678-1234-4321-8765-123456789abc"},
@@ -177,10 +180,14 @@ class HostedAcceptanceTests(unittest.TestCase):
                 (archive.parent / "example-component-signing.json").write_text(json.dumps(proof))
             return subprocess.CompletedProcess(arguments, 0, "tool4d 20.7 101905\n", "")
 
-        def host(root, tool, component=None):
+        def host(root, tool, component=None, *, signed=None):
             self.host_calls.append(component is not None)
             if len(self.host_calls) == 3:
                 self.assertTrue((component / "Resources/signed-boundary.txt").is_file())
+                self.assertEqual(signed["Resources/bin/macOS/example-cli"],
+                                 hashlib.sha256(b"Resources/bin/macOS/example-cli").hexdigest())
+            else:
+                self.assertIsNone(signed)
             return {"success": True, "finished": True, "compiled": component is not None}
 
         with patch.object(self, "host", side_effect=host):

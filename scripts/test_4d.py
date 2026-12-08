@@ -236,7 +236,18 @@ def _host_path_prefix(label, windows=None):
     return label + " 日本語 ' \" quote"
 
 
-def test_4d(root, tool4d, component=None):
+def test_4d(root, tool4d, component=None, *, signed=None):
+    """Run the real host fixture against source or an unpacked component.
+
+    `signed` maps release-relative paths (for example
+    `Resources/bin/macOS/<cli>`) to the SHA256 recorded by a verified signing
+    proof.  A signed final ZIP replaces the unsigned executable, so that hash is
+    the only legitimate substitute for the build manifest's stack binary hash.
+    """
+    if signed is not None and (not isinstance(signed, dict) or any(
+            not isinstance(value, str) or not re.fullmatch(r"[0-9a-f]{64}", value)
+            for value in signed.values())):
+        raise ValueError("signed release hashes must be lowercase SHA256 values")
     _no_symlinks(root, recursive=False)
     root = Path(root).resolve()
     config = _read_json(root / "template.json")
@@ -285,10 +296,15 @@ def test_4d(root, tool4d, component=None):
         helper = root / "build" / target / name
         _no_symlinks(helper)
         helpers = manifest.get("test_helpers")
+        relative = "/".join(("Resources/bin", resource_platform, executable_name))
+        signed_hash = (signed or {}).get(relative)
+        same_source = (manifest.get("binary_sha256") == _resource_binary_sha256(native, target)
+                       or (signed_hash is not None and signed_hash == sha256(native)))
         if (not helper.is_file() or manifest.get("execution") != "passed"
                 or not isinstance(helpers, dict) or helpers.get(name) != sha256(helper)
-                or manifest["binary_sha256"] != _resource_binary_sha256(native, target)):
-            raise ValueError("fresh same-source native test-only echo helper is required")
+                or not same_source):
+            raise ValueError("fresh same-source native test-only echo helper or a "
+                             "signing-proof-bound CLI is required")
         echo = host / (_host_path_prefix("isolated echo helper") + (".exe" if os.name == "nt" else ""))
         shutil.copy2(helper, echo)
         echo.chmod(0o755)
