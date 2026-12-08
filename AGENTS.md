@@ -29,8 +29,8 @@ DisplayScale deviations, which override the generic Publish text below:
 (`windows-host`). Publish's `version` job requires `FOURD_ENABLED=true` and both
 tool4d pins at `ci_config.py validate --release`, and always requires Apple
 signing (`sign_release.py policy --require-apple-signing`) before any commit,
-tag or release. Its `compile` job (macOS) uses the seven Apple secrets only in the
-`accept_hosted.py --require-apple-signing` step; `windows-host` must then load the
+tag or release. Its `compile` job (macOS) uses the Apple signing secrets only in the
+`sign_release.py preflight` and `accept_hosted.py --require-apple-signing` steps; `windows-host` must then load the
 exact signed final ZIP before `publish` runs. `bump_release.py` also updates
 `cli/display.hpp`, the `Display.4dm` version check and the `x.y.z.0` Windows
 manifest identity.
@@ -757,7 +757,7 @@ Bare CLI executables are not stapled: the DMG is the notarized/stapled container
 The ZIP is repacked from its actual final mounted component, preserving the
 existing `.4dbase` layout without introducing an application `Contents/` tree.
 
-### Version policy and seven Apple secrets
+### Version policy and Apple secrets
 
 `release-policy.json` is independent of template identity and is preserved by
 initialization. It defaults to
@@ -770,6 +770,11 @@ policy fails closed. Manual release `require_apple_signing` and the helper's
 secrets; the workflow passes credentials only to the policy-true stage.
 Merely registering secrets does not change policy, and no secret below is
 required by the free local compiler, unsigned CI inspection or unsigned release.
+There are six required credentials; the seventh, `CODESIGN_APPLE_ID`, is only an
+identity override. `scripts/sign_release.py preflight --require-apple-signing`
+checks the six and the certificate encoding before the expensive CI build, so an
+incomplete credential set fails in seconds instead of after a full native
+build and host acceptance.
 
 The signed release runs the same verified native assembly, source-host,
 compilation and deterministic unsigned packaging pipeline, then tests the
@@ -816,7 +821,7 @@ YAML, logs, package metadata or a PR.
 | `NOTARYTOOL_APPLE_ID` | The Apple account **email address** authorized to notarize for the Developer team. |
 | `NOTARYTOOL_TEAM_ID` | The Apple Developer **Team ID** for the signing identity and notarization account. |
 | `NOTARYTOOL_PASSWORD` | An Apple **app-specific password** for notarization, **not the normal Apple account login password**. |
-| `CODESIGN_APPLE_ID` | Despite the misleading name, the full **Developer ID Application signing identity**, such as `Developer ID Application: Organization (TEAMID)`, or its certificate **SHA-1 identity fingerprint**. **Not an email address.** |
+| `CODESIGN_APPLE_ID` | *Optional* override, despite the misleading name: the full **Developer ID Application signing identity** (`Developer ID Application: Organization (TEAMID)`) or its certificate **SHA-1 identity fingerprint**, never an email address. Normally omit it: `sign_release.py` derives the identity from the imported certificate and requires exactly one identity for `NOTARYTOOL_TEAM_ID`. When supplied, it must match that imported identity or signing fails before any file is signed. |
 
 Keep public compiler pins/hosted opt-in under package metadata and Actions
 **Variables**, not Secrets. GitHub supplies the restricted publish job's

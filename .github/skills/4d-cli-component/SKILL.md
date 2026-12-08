@@ -53,7 +53,7 @@ scripts/tests. Resolve all paths below from the repository root, not this folder
    ZIP and adjacent evidence without publishing. Release signing is implemented:
    `release-policy.json.apple_notarized_versions` defaults to unsigned; a listed
    version or manual `require_apple_signing` opts in. Only that branch receives
-   the seven secrets, signs an isolated copy, notarizes/staples its DMG, repacks
+   the Apple signing secrets, signs an isolated copy, notarizes/staples its DMG, repacks
    the ZIP from the final mounted DMG and reruns exact final ZIP compiled-host
    acceptance. Missing credentials or signing errors never downgrade to unsigned.
    Keep exactly CI and Publish workflows. Manual Publish on main accepts

@@ -203,8 +203,10 @@ Both workflows are started with **Actions → Run workflow**:
   both targets, packages, signs with Developer ID, notarizes the DMG, repacks
   the ZIP from it and host-tests the exact final ZIP. `windows-host` then loads
   that ZIP on native Windows 4D. The tag and release are created only after final
-  asset validation. Register the seven Apple secrets (see AGENTS.md) in the
-  repository before the first run; without them Publish fails closed.
+  asset validation. Register the Apple signing secrets (see AGENTS.md) in the
+  repository before the first run; without them Publish fails closed. The
+  Developer ID identity is derived from the imported certificate, so
+  `CODESIGN_APPLE_ID` is only needed as an explicit override.
 
 ## Installation after an accepted release
 

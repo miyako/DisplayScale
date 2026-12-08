@@ -2,8 +2,11 @@
 """Fail-closed Apple signing of a compiled release, notarized through a DMG.
 
 `policy` is secret-free and platform independent; absent policy means unsigned.
-`sign` requires macOS GitHub Actions, a matching candidate version, and all seven
-credentials. It never signs the source component or treats a .4dbase as an app.
+`preflight` checks the signing credentials before a long build without touching
+vendor tools. `sign` requires macOS GitHub Actions, a matching candidate version,
+and the six required credentials; the Developer ID identity is derived from the
+imported certificate unless CODESIGN_APPLE_ID overrides it. It never signs the
+source component or treats a .4dbase as an app.
 Both commands accept --require-apple-signing, which can only upgrade policy.
 RELEASE_TAG/RELEASE_SHA identify the future tag and exact version commit;
 the checked-out HEAD must equal that commit before any tag is created.
@@ -35,11 +38,15 @@ from ci_config import ROOT, SEMVER, load_config
 import package_component
 
 
-SECRET_NAMES = (
+REQUIRED_SECRETS = (
     "APPLE_DEVELOPER_ID_CERTIFICATE", "APPLE_DEVELOPER_ID_CERTIFICATE_PASSWORD",
     "KEYCHAIN_PASSWORD", "NOTARYTOOL_APPLE_ID", "NOTARYTOOL_TEAM_ID",
-    "NOTARYTOOL_PASSWORD", "CODESIGN_APPLE_ID",
+    "NOTARYTOOL_PASSWORD",
 )
+# Optional override, kept in SECRET_NAMES so it is redacted and never inherited.
+SECRET_NAMES = REQUIRED_SECRETS + ("CODESIGN_APPLE_ID",)
+IDENTITY_LINE = re.compile(
+    r'^\s*\d+\)\s+([0-9A-Fa-f]{40})\s+"([^"]+ \(([A-Z0-9]+)\))"\s*$', re.MULTILINE)
 SECURITY = "/usr/bin/security"
 CODESIGN = "/usr/bin/codesign"
 HDIUTIL = "/usr/bin/hdiutil"
@@ -102,13 +109,28 @@ def policy_command(root=ROOT, env=None, *, require_apple_signing=False):
 
 
 def credentials(env):
-    missing = [name for name in SECRET_NAMES if not env.get(name, "").strip()]
+    missing = [name for name in REQUIRED_SECRETS if not env.get(name, "").strip()]
     if missing:
         raise SigningError("missing required credentials: " + ", ".join(missing))
-    secrets = {name: env[name] for name in SECRET_NAMES}
+    secrets = {name: env.get(name, "") for name in SECRET_NAMES}
     if secrets["CODESIGN_APPLE_ID"].strip() == "-":
         raise SigningError("ad-hoc signing identity is prohibited")
     return secrets
+
+
+def preflight_command(root=ROOT, env=None, *, require_apple_signing=False):
+    """Check policy and credentials before the expensive CI build.
+
+    This touches no vendor tool and derives no identity; `sign` still verifies the
+    certificate, keychain identity, team, runtime and notarization itself.
+    """
+    env = os.environ if env is None else env
+    if not (release_policy(root) or require_apple_signing):
+        print("unsigned release: Apple credentials not required")
+        return False
+    certificate_bytes(credentials(env))
+    print("Apple signing credentials present")
+    return True
 
 
 class Commands:
@@ -199,6 +221,46 @@ class Keychain:
         except OSError as error:
             errors.append("certificate cleanup: " + str(error))
         return errors
+
+
+def find_identities(commands, keychain, *, isolated):
+    args = [SECURITY, "find-identity", "-v", "-p", "codesigning"]
+    if isolated:
+        args.append(keychain)
+    out, _ = commands.run("codesign identity", args)
+    return [(match.group(1).upper(), match.group(2), match.group(3))
+            for match in IDENTITY_LINE.finditer(out)]
+
+
+def signing_identity(commands, keychain, secrets):
+    """Resolve the Developer ID identity of the imported certificate.
+
+    Deriving it from the actual certificate avoids duplicating its subject into a
+    separate secret, whose absence previously blocked an otherwise accepted
+    release. CODESIGN_APPLE_ID remains an explicit override that must name that
+    same imported identity.
+    """
+    team = secrets["NOTARYTOOL_TEAM_ID"].strip()
+    requested = secrets["CODESIGN_APPLE_ID"].strip()
+    candidates = find_identities(commands, keychain, isolated=True)
+    if not candidates:
+        # Trust evaluation may need the default search list for the CA chain.
+        candidates = find_identities(commands, keychain, isolated=False)
+    matched = [candidate for candidate in candidates if candidate[2] == team]
+    if not matched:
+        raise SigningError(
+            "no imported Developer ID Application identity for NOTARYTOOL_TEAM_ID"
+            "; verify the certificate secret belongs to that team")
+    if requested:
+        chosen = [candidate for candidate in matched
+                  if requested.lower() == candidate[0].lower() or requested == candidate[1]]
+        if len(chosen) != 1:
+            raise SigningError(
+                "CODESIGN_APPLE_ID does not match exactly one imported Developer ID identity")
+        return chosen[0][1]
+    if len(matched) != 1:
+        raise SigningError("ambiguous Developer ID identity; set CODESIGN_APPLE_ID")
+    return matched[0][1]
 
 
 def sha256(path):
@@ -498,8 +560,9 @@ def sign_release(root=ROOT, env=None, *, require_apple_signing=False):
                         raise
             relative_paths = [path.relative_to(staged).as_posix() for path in signed]
             keychain.prepare(data)
+            identity = signing_identity(commands, keychain.path, secrets)
             for path, relative in zip(signed, relative_paths):
-                sign_file(commands, path, secrets["CODESIGN_APPLE_ID"], keychain.path,
+                sign_file(commands, path, identity, keychain.path,
                           "org.4d." + config["repository"] + "." + relative.replace("/", "."))
                 signature(commands, path, secrets["NOTARYTOOL_TEAM_ID"],
                           architectures=macho_architectures(path))
@@ -510,7 +573,7 @@ def sign_release(root=ROOT, env=None, *, require_apple_signing=False):
                 HDIUTIL, "create", "-srcfolder", payload, "-volname", config["repository"],
                 "-fs", "HFS+", "-format", "UDZO", dmg,
             ])
-            sign_file(commands, dmg, secrets["CODESIGN_APPLE_ID"], keychain.path,
+            sign_file(commands, dmg, identity, keychain.path,
                       "org.4d." + config["repository"] + ".release", runtime=False)
             signature(commands, dmg, secrets["NOTARYTOOL_TEAM_ID"], runtime=False)
             identifier = notarize(commands, dmg, secrets)
@@ -559,7 +622,7 @@ def sign_release(root=ROOT, env=None, *, require_apple_signing=False):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("policy", "sign"))
+    parser.add_argument("command", choices=("policy", "preflight", "sign"))
     parser.add_argument("--root", type=Path, default=ROOT)
     parser.add_argument("--require-apple-signing", action="store_true",
                         help="require signing in addition to version policy; never permits a downgrade")
@@ -567,6 +630,8 @@ def main(argv=None):
     try:
         if args.command == "policy":
             policy_command(args.root, require_apple_signing=args.require_apple_signing)
+        elif args.command == "preflight":
+            preflight_command(args.root, require_apple_signing=args.require_apple_signing)
         else:
             sign_release(args.root, require_apple_signing=args.require_apple_signing)
     except (ValueError, OSError, TypeError, KeyError, zipfile.BadZipFile) as error:

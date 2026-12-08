@@ -42,6 +42,9 @@ class FakeTools:
         self.malformed_mount = False
         self.cleanup_fail = set()
         self.head = "a" * 40
+        self.fingerprint = "71A02F8D3DA169C8754CC6248164924955A87780"
+        self.identities = [(self.fingerprint, "Developer ID Application: Private Identity",
+                            secrets["NOTARYTOOL_TEAM_ID"])]
 
     def run(self, args, **kwargs):
         self.calls.append(list(args))
@@ -76,6 +79,12 @@ class FakeTools:
                 certificate = Path(args[2])
                 assert stat.S_IMODE(certificate.stat().st_mode) == 0o600
                 assert certificate.read_bytes() == b"synthetic not-a-real-p12"
+            elif action == "find-identity":
+                assert args[2:5] == ["-v", "-p", "codesigning"]
+                assert len(args) in (5, 6)
+                out = "".join(
+                    f'  {index}) {fingerprint} "{name} ({team})"\n'
+                    for index, (fingerprint, name, team) in enumerate(self.identities, 1))
         elif args[0] == signing.CODESIGN:
             path = Path(args[-1])
             if action == "--force":
@@ -157,6 +166,10 @@ class SigningTests(unittest.TestCase):
         }
         self.env["APPLE_DEVELOPER_ID_CERTIFICATE"] = base64.b64encode(
             b"synthetic not-a-real-p12").decode()
+        self.team = "ABCDE12345"
+        self.identity = "Developer ID Application: Private Identity (" + self.team + ")"
+        self.env["NOTARYTOOL_TEAM_ID"] = self.team
+        self.env["CODESIGN_APPLE_ID"] = self.identity
         self.env.update(GITHUB_ACTIONS="true", GITHUB_REPOSITORY="miyako/UuidTest",
                         GITHUB_REF_NAME="0.1.0", GITHUB_SHA="a" * 40)
         self.secrets = {name: self.env[name] for name in signing.SECRET_NAMES}
@@ -167,6 +180,12 @@ class SigningTests(unittest.TestCase):
                 patch.object(signing.subprocess, "run", side_effect=self.tools.run), \
                 contextlib.redirect_stdout(io.StringIO()):
             return signing.sign_release(self.root, self.env, require_apple_signing=require_apple_signing)
+
+    def reset_unsigned(self):
+        """Each successful sign replaces the ZIP with the signed repack."""
+        self.unsigned.write_bytes(self.original_zip)
+        (self.root / "dist/UuidTest.dmg").unlink(missing_ok=True)
+        (self.root / "dist/UuidTest-signing.json").unlink(missing_ok=True)
 
     def assert_clean(self):
         self.assertEqual(list((self.root / "build").glob("apple-signing-*")), [])
@@ -266,14 +285,80 @@ class SigningTests(unittest.TestCase):
     def test_missing_credentials_lists_all_names_without_values(self):
         with self.assertRaises(signing.SigningError) as caught:
             signing.credentials({})
-        for name in signing.SECRET_NAMES:
+        for name in signing.REQUIRED_SECRETS:
             self.assertIn(name, str(caught.exception))
-        for name in signing.SECRET_NAMES:
+        self.assertNotIn("CODESIGN_APPLE_ID", str(caught.exception))
+        for name in signing.REQUIRED_SECRETS:
             with self.subTest(name=name), patch.dict(self.env, {name: " \n"}), \
                     self.assertRaisesRegex(ValueError, name) as caught:
                 self.sign()
             self.assert_no_leak(str(caught.exception))
-        self.assert_clean()
+        # The identity override is optional: absent or blank derives it instead.
+        for value in ("", " \n"):
+            self.reset_unsigned()
+            with self.subTest(value=value), patch.dict(self.env, {"CODESIGN_APPLE_ID": value}):
+                self.assertEqual(self.sign()["notarization"]["status"], "Accepted")
+
+    def test_identity_is_derived_from_the_imported_certificate(self):
+        with patch.dict(self.env, {"CODESIGN_APPLE_ID": ""}):
+            self.sign()
+        signed = [args for args in self.tools.calls
+                  if args[0] == signing.CODESIGN and args[1] == "--force"]
+        self.assertEqual(len(signed), 3)
+        for args in signed:
+            self.assertEqual(args[args.index("--sign") + 1], self.identity)
+        identity_calls = [args for args in self.tools.calls if args[1] == "find-identity"]
+        self.assertEqual(len(identity_calls), 1)
+        self.assertTrue(identity_calls[0][-1].endswith(".keychain-db"))
+
+    def test_identity_override_accepts_exact_name_or_fingerprint(self):
+        for value in (self.identity, "71a02f8d3da169c8754cc6248164924955a87780"):
+            self.reset_unsigned()
+            with self.subTest(value=value), patch.dict(self.env, {"CODESIGN_APPLE_ID": value}):
+                self.assertEqual(self.sign()["notarization"]["status"], "Accepted")
+                sign = next(args for args in self.tools.calls
+                            if args[0] == signing.CODESIGN and args[1] == "--force")
+                self.assertEqual(sign[sign.index("--sign") + 1], self.identity)
+
+    def test_mismatched_ambiguous_or_missing_identity_fails_before_signing(self):
+        cases = (
+            ({"CODESIGN_APPLE_ID": "Developer ID Application: Someone Else (" + self.team + ")"},
+             None, "does not match"),
+            ({"CODESIGN_APPLE_ID": "0" * 40}, None, "does not match"),
+            ({"CODESIGN_APPLE_ID": ""}, [], "no imported Developer ID"),
+            ({"CODESIGN_APPLE_ID": ""},
+             [("71A02F8D3DA169C8754CC6248164924955A87780",
+               "Developer ID Application: Other Team", "OTHER12345")],
+             "no imported Developer ID"),
+            ({"CODESIGN_APPLE_ID": ""},
+             [("71A02F8D3DA169C8754CC6248164924955A87780",
+               "Developer ID Application: First", self.team),
+              ("AA" * 20, "Developer ID Application: Second", self.team)],
+             "ambiguous"),
+        )
+        for updates, identities, message in cases:
+            self.tools = FakeTools(self.secrets)
+            if identities is not None:
+                self.tools.identities = identities
+            with self.subTest(updates=updates, identities=identities), \
+                    patch.dict(self.env, updates), \
+                    self.assertRaisesRegex(ValueError, message):
+                self.sign()
+            self.assertFalse(any(args[0] == signing.CODESIGN and args[1] == "--force"
+                                 for args in self.tools.calls))
+            self.assert_clean()
+
+    def test_preflight_checks_policy_and_credentials_without_tools(self):
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            self.assertTrue(signing.preflight_command(self.root, self.env, require_apple_signing=True))
+        self.assertEqual(output.getvalue().strip(), "Apple signing credentials present")
+        with self.assertRaisesRegex(ValueError, "NOTARYTOOL_PASSWORD"):
+            signing.preflight_command(self.root, dict(self.env, NOTARYTOOL_PASSWORD=""))
+        self.policy.unlink()
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            self.assertFalse(signing.preflight_command(self.root, {}))
+        self.assertEqual(output.getvalue().strip(), "unsigned release: Apple credentials not required")
+        self.assertEqual(self.tools.calls, [])
 
     def test_invalid_base64_empty_and_adhoc_refused_without_tools(self):
         for updates, message in (({"APPLE_DEVELOPER_ID_CERTIFICATE": "%%%bad"}, "invalid base64"),

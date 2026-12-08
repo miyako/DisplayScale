@@ -116,10 +116,11 @@ jobs:
           NOTARYTOOL_TEAM_ID: ${{ secrets.NOTARYTOOL_TEAM_ID }}
           NOTARYTOOL_PASSWORD: ${{ secrets.NOTARYTOOL_PASSWORD }}
           CODESIGN_APPLE_ID: ${{ secrets.CODESIGN_APPLE_ID }}
-        run: >-
-          python scripts/accept_hosted.py --repository "$GITHUB_REPOSITORY"
-          --tool4d .tools/tool4d.app/Contents/MacOS/tool4d
-          --tag "$RELEASE_TAG" --require-apple-signing
+        run: |
+          python scripts/sign_release.py preflight --root . --require-apple-signing
+          python scripts/accept_hosted.py --repository "$GITHUB_REPOSITORY" \
+            --tool4d .tools/tool4d.app/Contents/MacOS/tool4d \
+            --tag "$RELEASE_TAG" --require-apple-signing
       - uses: actions/upload-artifact@v4
         with:
           name: compiled-release
