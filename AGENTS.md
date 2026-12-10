@@ -728,9 +728,8 @@ cross-build or optional skipped workflow as passed.
 
 ## 8. Icons, licensing and optional signing
 
-Keep the real square, non-interlaced 8-bit artwork at `assets/logo.png`
-(RGBA, opaque RGB, grayscale or palette PNG all work; 16-bit and interlaced
-exports do not).
+Keep the real non-interlaced 512x512 8-bit RGBA artwork at `assets/logo.png`;
+`assets/logo-source.png` keeps the original high-resolution artwork.
 `scripts/generate_icons.py` validates its PNG chunks, embeds that file byte for
 byte as a base64 data URI in `assets/logo.svg` (**PNG-in-SVG**, not the reverse)
 and installs `logo.png` plus `logo.svg` into `component/<name>/Resources/`. Run it

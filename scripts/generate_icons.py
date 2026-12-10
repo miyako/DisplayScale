@@ -13,19 +13,15 @@ PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 
 
 def validate_png(data):
-    """Require the real square 8-bit artwork with intact chunk CRCs."""
+    """Require the real 512x512 8-bit RGBA artwork with intact chunk CRCs."""
     if data[:8] != PNG_SIGNATURE:
         raise ValueError("icon source is not a PNG file")
     if len(data) < 33:
         raise ValueError("icon source is a truncated PNG file")
     width, height, depth, color, compression, filtering, interlace = struct.unpack(
         ">IIBBBBB", data[16:29])
-    if width != height or not 64 <= width <= 4096:
-        raise ValueError("icon source must be a square PNG between 64 and 4096 pixels")
-    if depth != 8 or interlace != 0 or compression != 0 or filtering != 0:
-        raise ValueError("icon source must be an 8-bit non-interlaced PNG")
-    if color not in (0, 2, 3, 4, 6):
-        raise ValueError("icon source has an unsupported PNG color type")
+    if (width, height, depth, color, compression, filtering, interlace) != (512, 512, 8, 6, 0, 0, 0):
+        raise ValueError("icon source must be a non-interlaced 512x512 8-bit RGBA PNG")
     position = 8
     kinds = []
     while position < len(data):

@@ -138,10 +138,8 @@ class IconTests(unittest.TestCase):
         self.assertEqual(png[:8], b"\x89PNG\r\n\x1a\n")
         width, height, depth, color, compression, filtering, interlace = struct.unpack(
             ">IIBBBBB", png[16:29])
-        self.assertEqual((depth, compression, filtering, interlace), (8, 0, 0, 0))
-        self.assertIn(color, (0, 2, 3, 4, 6))
-        self.assertEqual(width, height)
-        self.assertGreaterEqual(width, 64)
+        self.assertEqual((width, height, depth, color, compression, filtering, interlace),
+                         (512, 512, 8, 6, 0, 0, 0))
         position = 8
         kinds = []
         while position < len(png):
