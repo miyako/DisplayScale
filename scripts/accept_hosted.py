@@ -13,6 +13,7 @@ from ci_config import ROOT, TARGETS, assemble, load_config, require_tool4d_host,
 from compile_component import compile_component
 from package_component import package, unpack_for_test, validate_compile
 from release_assets import verify_signing_proof
+import windows_signing
 from test_4d import test_4d
 
 
@@ -60,7 +61,14 @@ def accept(root, repository, tool4d, tag=None, require_apple_signing=False):
         for target in resource_targets(config):
             executable = root / "build" / target / (config["cli"] + (
                 ".exe" if target == "windows-x64" else ""))
-            manifest = verify(root, target, executable)
+            evidence = executable.with_name(executable.name + ".signing-evidence.json")
+            if target == "windows-x64" and evidence.is_file():
+                manifest, signed = windows_signing.validate_signed_overlay(root, target, executable)
+                manifest = {**manifest,
+                            "windows_signing": {"signed_sha256": signed["files"][0]["signed_sha256"],
+                                                "publisher": signed["files"][0]["signature"]["subject"]}}
+            else:
+                manifest = verify(root, target, executable)
             if manifest.get("execution") != "passed":
                 raise ValueError("hosted acceptance requires native CLI execution: " + target)
             report["steps"]["cli_test_" + target] = {"status": "passed", "details": manifest}

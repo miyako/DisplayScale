@@ -14,6 +14,7 @@ import platform
 import math
 from build_cli import native_target
 from build_provenance import sha256, verify
+import windows_signing
 
 
 def _pointer(value, path):
@@ -292,14 +293,23 @@ def test_4d(root, tool4d, component=None, *, signed=None):
         target = native_target()
         name = config["cli"] + "-test-echo" + (".exe" if os.name == "nt" else "")
         build_executable = root / "build" / target / executable_name
-        manifest = verify(root, target, build_executable)
+        evidence_path = build_executable.with_name(executable_name + ".signing-evidence.json")
+        overlay_signed = None
+        if target == "windows-x64" and evidence_path.is_file():
+            manifest, evidence = windows_signing.validate_signed_overlay(
+                root, target, build_executable)
+            overlay_signed = evidence["files"][0]["signed_sha256"]
+        else:
+            manifest = verify(root, target, build_executable)
         helper = root / "build" / target / name
         _no_symlinks(helper)
         helpers = manifest.get("test_helpers")
         relative = "/".join(("Resources/bin", resource_platform, executable_name))
         signed_hash = (signed or {}).get(relative)
         same_source = (manifest.get("binary_sha256") == _resource_binary_sha256(native, target)
-                       or (signed_hash is not None and signed_hash == sha256(native)))
+                       or (signed_hash is not None and signed_hash == sha256(native))
+                       or (overlay_signed is not None and resource_platform == "Windows"
+                           and overlay_signed == _resource_binary_sha256(native, target)))
         if (not helper.is_file() or manifest.get("execution") != "passed"
                 or not isinstance(helpers, dict) or helpers.get(name) != sha256(helper)
                 or not same_source):

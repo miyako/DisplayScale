@@ -106,7 +106,7 @@ def resource_targets(config, local_development=False):
 
 
 def assemble(root=ROOT, local_development=False):
-    from build_provenance import sha256, verify
+    from build_provenance import sha256, source_digest, verify
     root = Path(root)
     config = load_config(root, initialized=True, repository=os.environ.get("GITHUB_REPOSITORY"))
     destination = root / "component" / config["repository"] / "Resources" / "bin"
@@ -146,6 +146,21 @@ def assemble(root=ROOT, local_development=False):
     mac.chmod(0o755)
     shutil.copyfile(inputs[2], windows)
     windows.chmod(0o755)
+    evidence_source = inputs[2].with_name(inputs[2].name + ".signing-evidence.json")
+    if evidence_source.is_file():
+        import windows_signing
+        if windows_signing.EXECUTABLE != config["cli"] + ".exe":
+            raise ValueError("central signing policy approves exactly "
+                             + windows_signing.EXECUTABLE)
+        windows_signing.validate_signed_overlay(
+            root, "windows-x64", inputs[2], cli=windows_signing.EXECUTABLE,
+            source_digest=source_digest(root))
+        evidence_destination = windows.with_name(windows.name + ".signing-evidence.json")
+        shutil.copyfile(evidence_source, evidence_destination)
+        evidence_destination.chmod(0o644)
+    elif any(path.name.endswith(".signing-evidence.json")
+             for path in inputs[2].parent.iterdir()):
+        raise ValueError("unsigned Windows artifacts must not carry signing evidence")
     return destination
 
 

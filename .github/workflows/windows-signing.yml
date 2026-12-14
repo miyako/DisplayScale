@@ -1,0 +1,100 @@
+name: Windows signing canary
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: displayscale-windows-signing-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build and test the unsigned Windows CLI
+    if: >-
+      github.repository == 'miyako/DisplayScale' &&
+      github.repository_id == '1446682181' &&
+      github.repository_owner_id == '1725068' &&
+      github.ref == 'refs/heads/main'
+    runs-on: windows-2022
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    outputs:
+      artifact-id: ${{ steps.unsigned.outputs.artifact-id }}
+      artifact-digest: ${{ steps.unsigned.outputs.artifact-digest }}
+      binary-sha256: ${{ steps.stage.outputs.binary-sha256 }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build and smoke-test the native Windows CLI
+        run: python scripts/build_cli.py --target windows-x64 --language cpp
+        shell: bash
+      - name: Verify native Windows system imports and actual retail static MSVC runtime
+        run: python scripts/check_windows_runtime.py
+      - name: Stage the exact policy-approved executable
+        id: stage
+        run: |
+          python scripts/windows_signing.py stage \
+            --source build/windows-x64 --output unsigned | tee staging.txt
+          echo "binary-sha256=$(sed -n 's/^.*sha256=//p' staging.txt)" >> "$GITHUB_OUTPUT"
+        shell: bash
+      - name: Upload the raw unsigned executable
+        id: unsigned
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: windows-unsigned-${{ github.run_id }}-${{ github.run_attempt }}
+          path: unsigned/display-scale.exe
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
+  sign:
+    name: Sign through the central service
+    needs: build
+    if: >-
+      github.repository == 'miyako/DisplayScale' &&
+      github.repository_id == '1446682181' &&
+      github.repository_owner_id == '1725068' &&
+      github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    uses: miyako/4d-windows-signing/.github/workflows/sign-windows.yml@d5bf2eced797e29542b7a97c59af03b404a5f57a
+    with:
+      unsigned-artifact-id: ${{ needs.build.outputs.artifact-id }}
+      unsigned-artifact-digest: ${{ needs.build.outputs.artifact-digest }}
+
+  verify:
+    name: Verify signed artifact and evidence
+    needs: [build, sign]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+    env:
+      SIGNED_ARTIFACT_ID: ${{ needs.sign.outputs.signed-artifact-id }}
+      SIGNED_ARTIFACT_DIGEST: ${{ needs.sign.outputs.signed-artifact-digest }}
+      UNSIGNED_ARTIFACT_ID: ${{ needs.build.outputs.artifact-id }}
+      UNSIGNED_ARTIFACT_DIGEST: ${{ needs.build.outputs.artifact-digest }}
+      EXPECTED_ORIGINAL_SHA256: ${{ needs.build.outputs.binary-sha256 }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Download the exact signed artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          artifact-ids: ${{ needs.sign.outputs.signed-artifact-id }}
+          path: signed-artifact
+          merge-multiple: true
+      - name: Verify artifact metadata, evidence, and file hashes
+        run: python scripts/verify_signed_windows_artifact.py signed-artifact

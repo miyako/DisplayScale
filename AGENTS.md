@@ -802,7 +802,24 @@ manifest, and an altered signed CLI remains a failure. Stable
 outputs are `dist/<repository>.zip`, `.dmg`, `-signing.json` and
 `.acceptance.json`; the latter contains distinct source/compiler/unsigned-host/
 signing/final-host evidence. Signing timestamps and notarization are not
-bit-for-bit reproducibility promises. Windows Authenticode is not implemented.
+bit-for-bit reproducibility promises. Windows Authenticode (this destination,
+unlike the UuidTest origin) is implemented through the central reusable service
+`miyako/4d-windows-signing/.github/workflows/sign-windows.yml`, pinned by full
+commit SHA (`d5bf2eced797e29542b7a97c59af03b404a5f57a`). The unsigned Windows
+CLI must be uploaded as exactly `windows-unsigned-<run_id>-<run_attempt>`
+(compression-level 0, only the policy-approved `display-scale.exe`); the
+service returns Azure Trusted Signing evidence whose `original_sha256` is bound
+to the native `build-manifest.json` `binary_sha256`, and
+`scripts/windows_signing.py` (`stage`/`collect`/`verify-overlay`/`verify-shipped`)
+plus `scripts/verify_signed_windows_artifact.py` fail closed on identity,
+digest, layout, PE-arch, publisher-subject, EKU or timestamp-root mismatch. The
+signed bytes travel as an overlay: the shipped component carries
+`Resources/bin/Windows/display-scale.exe` plus
+`display-scale.exe.signing-evidence.json`, `build-manifest.json` stays the
+unsigned provenance, and the exact final ZIP is re-verified on native Windows
+(`Get-AuthenticodeSignature`: Valid, timestamped, publisher subject) before
+publication. This requires a one-time enrollment of this repository in the
+central `policy/signing-policy.json`.
 Never claim a template fixture was Apple-signed using another destination's
 credentials or that a successful CLI/notary check proves native Intel/Windows
 4D loading or Dependency manager installation.

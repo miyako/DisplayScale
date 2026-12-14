@@ -206,12 +206,25 @@ Both workflows are started with **Actions → Run workflow**:
   required. Publish commits the version bump to `main`, builds the three native
   CLIs from that exact SHA, and on `macos-15` host-tests the source, compiles
   both targets, packages, signs with Developer ID, notarizes the DMG, repacks
-  the ZIP from it and host-tests the exact final ZIP. `windows-host` then loads
-  that ZIP on native Windows 4D. The tag and release are created only after final
+  the ZIP from it and host-tests the exact final ZIP. The Windows CLI is
+  **Authenticode signed** in the same run: the unsigned `display-scale.exe` and
+  its `build-manifest.json` are staged and uploaded as
+  `windows-unsigned-<run_id>-<run_attempt>` to the central reusable service
+  [miyako/4d-windows-signing](https://github.com/miyako/4d-windows-signing)
+  (Azure Trusted Signing, pinned by full commit SHA), the returned signed bytes
+  plus `display-scale.exe.signing-evidence.json` are verified against the run
+  identity and the manifest's `binary_sha256`, and the shipped ZIP — carrying
+  the signed exe and its evidence — is re-verified on native Windows 4D with
+  `Get-AuthenticodeSignature` before `windows-host` loads it. `windows-host` then
+  loads that ZIP on native Windows 4D. The tag and release are created only after final
   asset validation. Register the Apple signing secrets (see AGENTS.md) in the
   repository before the first run; without them Publish fails closed. The
   Developer ID identity is derived from the imported certificate, so
-  `CODESIGN_APPLE_ID` is only needed as an explicit override.
+  `CODESIGN_APPLE_ID` is only needed as an explicit override. Windows
+  Authenticode additionally requires this repository to be enrolled once in the
+  central service's `policy/signing-policy.json` (maintained in
+  `miyako/4d-windows-signing`); an unenrolled repository fails closed at the
+  signing service.
 
 ## Installation after an accepted release
 

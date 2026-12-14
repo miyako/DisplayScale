@@ -78,8 +78,107 @@ jobs:
       source_sha: ${{ needs.version.outputs.source_sha }}
       release_call: true
 
-  compile:
+  windows-cli:
+    name: Stage the unsigned Windows CLI for signing
     needs: [version, native]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      artifact-id: ${{ steps.unsigned.outputs.artifact-id }}
+      artifact-digest: ${{ steps.unsigned.outputs.artifact-digest }}
+      binary-sha256: ${{ steps.stage.outputs.binary-sha256 }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.version.outputs.source_sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: cli-windows-x64
+          path: build/windows-x64
+      - name: Verify native provenance and stage the exact policy-approved executable
+        id: stage
+        run: |
+          python scripts/windows_signing.py stage \
+            --source build/windows-x64 --output unsigned | tee staging.txt
+          echo "binary-sha256=$(sed -n 's/^.*sha256=//p' staging.txt)" >> "$GITHUB_OUTPUT"
+      - name: Upload the raw unsigned executable
+        id: unsigned
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: windows-unsigned-${{ github.run_id }}-${{ github.run_attempt }}
+          path: unsigned/display-scale.exe
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
+  windows-sign:
+    name: Sign the Windows CLI through the central service
+    needs: [version, windows-cli]
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    uses: miyako/4d-windows-signing/.github/workflows/sign-windows.yml@d5bf2eced797e29542b7a97c59af03b404a5f57a
+    with:
+      unsigned-artifact-id: ${{ needs.windows-cli.outputs.artifact-id }}
+      unsigned-artifact-digest: ${{ needs.windows-cli.outputs.artifact-digest }}
+
+  windows-sign-verify:
+    name: Verify the signed Windows CLI and bind provenance
+    needs: [version, windows-cli, windows-sign]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+    env:
+      SIGNED_ARTIFACT_ID: ${{ needs.windows-sign.outputs.signed-artifact-id }}
+      SIGNED_ARTIFACT_DIGEST: ${{ needs.windows-sign.outputs.signed-artifact-digest }}
+      UNSIGNED_ARTIFACT_ID: ${{ needs.windows-cli.outputs.artifact-id }}
+      UNSIGNED_ARTIFACT_DIGEST: ${{ needs.windows-cli.outputs.artifact-digest }}
+      EXPECTED_ORIGINAL_SHA256: ${{ needs.windows-cli.outputs.binary-sha256 }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.version.outputs.source_sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: cli-windows-x64
+          path: build/windows-x64
+      - name: Download the exact signed artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          artifact-ids: ${{ needs.windows-sign.outputs.signed-artifact-id }}
+          path: signed-artifact
+          merge-multiple: true
+      - name: Verify run metadata, evidence, and signed file hashes
+        run: python scripts/verify_signed_windows_artifact.py signed-artifact
+      - name: Stage the release-ready signed Windows CLI with its provenance
+        run: >-
+          python scripts/windows_signing.py collect --signed-artifact signed-artifact
+          --output staging --expected-original-sha256 "$EXPECTED_ORIGINAL_SHA256"
+          --build-manifest build/windows-x64/build-manifest.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: windows-x64-signed
+          path: staging/*
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+
+  compile:
+    needs: [version, native, windows-sign-verify]
     runs-on: macos-15
     env:
       FOURD_ENABLED: ${{ vars.FOURD_ENABLED }}
@@ -97,11 +196,15 @@ jobs:
       - run: python scripts/ci_config.py validate --release --tag "$RELEASE_TAG"
       - uses: actions/download-artifact@v4
         with:
-          pattern: cli-*
+          pattern: cli-macos-*
           path: build
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-x64-signed
+          path: build/windows-x64
       - name: Move native artifacts into per-target build directories
         run: |
-          for target in macos-x64 macos-arm64 windows-x64; do
+          for target in macos-x64 macos-arm64; do
             mkdir -p "build/$target"
             cp -R "build/cli-$target/." "build/$target/"
           done
@@ -165,12 +268,20 @@ jobs:
           python-version: '3.12'
       - uses: actions/download-artifact@v4
         with:
-          name: cli-windows-x64
+          name: windows-x64-signed
           path: build/windows-x64
       - uses: actions/download-artifact@v4
         with:
           name: compiled-release
           path: dist
+      - name: Verify the signed executable overlay against the exact release source
+        run: >-
+          python scripts/windows_signing.py verify-overlay --root .
+          --target windows-x64 --executable build/windows-x64/display-scale.exe
+      - name: Verify the shipped Windows executable and its Authenticode signature
+        run: >-
+          python scripts/windows_signing.py verify-shipped --root .
+          --zip dist/DisplayScale.zip --expected-commit "$GITHUB_SHA"
       - name: Download SHA-256-verified native Windows x64 tool4D
         run: python scripts/ci_config.py download-tool4d
       - name: Load the exact signed final ZIP in a real native Windows 4D host
