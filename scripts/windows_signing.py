@@ -43,7 +43,7 @@ PUBLISH_WORKFLOW_REF = (
 CALLER_WORKFLOW_REFS = (CANARY_WORKFLOW_REF, PUBLISH_WORKFLOW_REF)
 
 # Pinned central reusable workflow revision (immutable commit SHA) and policy.
-CENTRAL_WORKFLOW_SHA = "d5bf2eced797e29542b7a97c59af03b404a5f57a"
+CENTRAL_WORKFLOW_SHA = "64b109de5473650452815bffe045dc2006abfaf4"
 CENTRAL_WORKFLOW = (
     "miyako/4d-windows-signing/.github/workflows/sign-windows.yml@"
     + CENTRAL_WORKFLOW_SHA

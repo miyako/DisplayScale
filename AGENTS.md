@@ -805,7 +805,7 @@ signing/final-host evidence. Signing timestamps and notarization are not
 bit-for-bit reproducibility promises. Windows Authenticode (this destination,
 unlike the UuidTest origin) is implemented through the central reusable service
 `miyako/4d-windows-signing/.github/workflows/sign-windows.yml`, pinned by full
-commit SHA (`d5bf2eced797e29542b7a97c59af03b404a5f57a`). The unsigned Windows
+commit SHA (`64b109de5473650452815bffe045dc2006abfaf4`). The unsigned Windows
 CLI must be uploaded as exactly `windows-unsigned-<run_id>-<run_attempt>`
 (compression-level 0, only the policy-approved `display-scale.exe`); the
 service returns Azure Trusted Signing evidence whose `original_sha256` is bound
