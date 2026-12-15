@@ -473,6 +473,28 @@ class VerifyShippedTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "requires a Windows host"):
             signing.native_authenticode(self.signed)
 
+    def native_result(self, stdout, returncode=0):
+        import subprocess
+        result = subprocess.CompletedProcess([], returncode, stdout=stdout, stderr="")
+        return (patch.object(signing.sys, "platform", "win32"),
+                patch("subprocess.run", return_value=result))
+
+    def test_native_authenticode_decodes_a_non_ascii_publisher_subject(self):
+        import base64
+        encoded = base64.b64encode(signing.PUBLISHER_SUBJECT.encode("utf-8")).decode("ascii")
+        platform, run = self.native_result(encoded + "\r\n")
+        with platform, run as mocked:
+            self.assertEqual(signing.native_authenticode(self.signed), signing.PUBLISHER_SUBJECT)
+        self.assertEqual(mocked.call_args.kwargs["encoding"], "utf-8")
+
+    def test_native_authenticode_rejects_malformed_or_foreign_subjects(self):
+        import base64
+        for stdout in ("not base64!", None,
+                       base64.b64encode("CN=Someone Else".encode("utf-8")).decode("ascii")):
+            platform, run = self.native_result(stdout)
+            with platform, run, self.assertRaisesRegex(ValueError, "subject"):
+                signing.native_authenticode(self.signed)
+
 
 if __name__ == "__main__":
     unittest.main()

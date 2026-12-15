@@ -17,6 +17,7 @@ service's ``evidence.json``:
 
 No signing secret is ever stored or needed in this repository.
 """
+import base64
 import hashlib
 import json
 import os
@@ -424,14 +425,18 @@ def native_authenticode(exe_bytes):
             "if ($signature.Status -cne 'Valid') { exit 1 }\n"
             "if ($null -eq $signature.TimeStamperCertificate) { exit 2 }\n"
             "if ($signature.SignerCertificate.Subject -cne $env:SIGNATURE_SUBJECT) { exit 3 }\n"
-            "Write-Output $signature.SignerCertificate.Subject\n"
+            # The publisher subject is not ASCII; emit its UTF-8 bytes as Base64
+            # so the result does not depend on the console code page.
+            "$subject = [System.Text.Encoding]::UTF8.GetBytes($signature.SignerCertificate.Subject)\n"
+            "Write-Output ([System.Convert]::ToBase64String($subject))\n"
         )
         environment = dict(os.environ,
                            SIGNATURE_TARGET=path,
                            SIGNATURE_SUBJECT=PUBLISHER_SUBJECT)
         result = subprocess.run(
             ["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
-            env=environment, capture_output=True, text=True, timeout=120)
+            env=environment, capture_output=True, text=True, encoding="utf-8",
+            errors="replace", timeout=120)
         if result.returncode == 1:
             raise ValueError("shipped Windows executable has no valid Authenticode signature")
         if result.returncode == 2:
@@ -440,7 +445,11 @@ def native_authenticode(exe_bytes):
             raise ValueError("shipped Windows executable was not signed by the approved publisher")
         if result.returncode != 0:
             raise ValueError("native Authenticode verification failed: " + result.stderr.strip())
-        subject = result.stdout.strip()
+        try:
+            subject = base64.b64decode((result.stdout or "").strip(),
+                                       validate=True).decode("utf-8")
+        except (ValueError, UnicodeDecodeError):
+            raise ValueError("native Authenticode verification returned a malformed subject")
         if subject != PUBLISHER_SUBJECT:
             raise ValueError("shipped Windows executable publisher subject mismatch")
         return subject
