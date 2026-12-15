@@ -121,7 +121,18 @@ def assemble(root=ROOT, local_development=False):
         raise ValueError("all required native build artifacts are required: " + ", ".join(targets))
     manifests = []
     for target, path in zip(targets, inputs):
-        status = verify(root, target, path)
+        if (target == "windows-x64"
+                and path.with_name(path.name + ".signing-evidence.json").is_file()):
+            # Authenticode replaces the executable bytes, so the unsigned
+            # build-manifest digest cannot match; the overlay check binds the
+            # signed bytes to the evidence and its original_sha256 to the
+            # manifest, plus the source digest and commit.
+            import windows_signing
+            status, _ = windows_signing.validate_signed_overlay(
+                root, target, path, cli=windows_signing.EXECUTABLE,
+                source_digest=source_digest(root))
+        else:
+            status = verify(root, target, path)
         if status.get("execution") != "passed":
             raise ValueError("production resources require native CLI execution: " + target)
         manifests.append(status)

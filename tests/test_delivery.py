@@ -332,6 +332,38 @@ class DeliveryTests(unittest.TestCase):
         self.assertEqual(self.mac.stat().st_mode & 0o777, 0o755)
         self.assertEqual(self.windows.read_bytes(), inputs[2].read_bytes())
 
+    def test_assembly_accepts_the_central_signed_windows_overlay(self):
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from test_signing_artifact import evidence_block, make_pe
+        import windows_signing
+        self.config["cli"] = windows_signing.EXECUTABLE.removesuffix(".exe")
+        self.write_config()
+        inputs = []
+        for target in ci_config.TARGETS:
+            filename = self.config["cli"] + (".exe" if target == "windows-x64" else "")
+            path = self.root / "build" / target / filename
+            path.parent.mkdir()
+            path.write_bytes(make_pe(b"unsigned") if target == "windows-x64" else b"mock native slice")
+            record(self.root, target, path, True, "synthetic test")
+            inputs.append(path)
+        signed = make_pe(b"signed")
+        inputs[2].write_bytes(signed)
+        evidence = inputs[2].with_name(inputs[2].name + ".signing-evidence.json")
+        evidence.write_text(json.dumps(evidence_block("a" * 40, make_pe(b"unsigned"), signed)))
+        windows = self.component / "Resources" / "bin" / "Windows" / windows_signing.EXECUTABLE
+        mac = self.component / "Resources" / "bin" / "macOS" / self.config["cli"]
+        mac.parent.mkdir(parents=True, exist_ok=True)
+        mac.write_bytes(b"mock universal")
+        with patch.dict(os.environ, {}, clear=True), patch("build_provenance.commit", return_value=None), \
+                patch.object(ci_config.subprocess, "run"):
+            ci_config.assemble(self.root)
+            self.assertEqual(windows.read_bytes(), signed)
+            self.assertEqual(windows.with_name(windows.name + ".signing-evidence.json").read_bytes(),
+                             evidence.read_bytes())
+            inputs[2].write_bytes(make_pe(b"replaced"))
+            with self.assertRaisesRegex(ValueError, "evidence digest"):
+                ci_config.assemble(self.root)
+
     def test_all_languages_preserve_repository_release_asset_identity(self):
         for language in ("go", "rust", "cpp"):
             self.config["language"] = language
