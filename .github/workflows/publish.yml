@@ -270,6 +270,16 @@ jobs:
         with:
           name: windows-x64-signed
           path: build/windows-x64
+      # The signed overlay carries only the executable, manifest and evidence;
+      # the host test also needs the native test-only echo helper, whose hash
+      # the unsigned build manifest binds. Copy only that helper so the signed
+      # executable is never replaced by the unsigned one.
+      - uses: actions/download-artifact@v4
+        with:
+          name: cli-windows-x64
+          path: build/cli-windows-x64
+      - name: Add the native test-only echo helper beside the signed overlay
+        run: cp build/cli-windows-x64/display-scale-test-echo.exe build/windows-x64/
       - uses: actions/download-artifact@v4
         with:
           name: compiled-release
