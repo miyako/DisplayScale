@@ -177,6 +177,11 @@ python scripts/accept_package.py --root . --repository miyako/DisplayScale \
   --zip dist/DisplayScale.zip --tool4d .tools/tool4d/tool4d.exe
 ```
 
+For tool4d 20.8, the compiled-package host check stages an exact-byte runtime
+view of the archived `.4DZ`, `Resources/`, and `Libraries/` adjacent in
+`Components/`. The helper verifies file inventories and bytes; the release ZIP
+and verification inventory remain strictly `Contents/`.
+
 `accept_package.py` needs the same-revision `build/windows-x64` CLI (for the
 test-only echo helper) and the macOS-built `dist/DisplayScale.zip`, and runs the
 unpacked compiled-ZIP host test. `accept_hosted.py` (macOS) runs assembly, source
