@@ -370,7 +370,7 @@ def verify_shipped(zip_path, *, root, expected_commit=None):
 
     config = load_config(root, initialized=True)
     executable = cli_executable(config)
-    prefix = config["repository"] + ".4dbase/"
+    prefix = config["repository"] + ".4dbase/Contents/"
     exe_member = prefix + "Resources/bin/Windows/" + executable
     evidence_member = exe_member + EVIDENCE_SUFFIX
     zip_path = Path(zip_path)

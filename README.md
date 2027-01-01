@@ -177,6 +177,11 @@ python scripts/accept_package.py --root . --repository miyako/DisplayScale \
   --zip dist/DisplayScale.zip --tool4d .tools/tool4d/tool4d.exe
 ```
 
+For tool4d 20.8, the compiled-package host check stages an exact-byte runtime
+view of the archived `.4DZ`, `Resources/`, and `Libraries/` adjacent in
+`Components/`. The helper verifies file inventories and bytes; the release ZIP
+and verification inventory remain strictly `Contents/`.
+
 `accept_package.py` needs the same-revision `build/windows-x64` CLI (for the
 test-only echo helper) and the macOS-built `dist/DisplayScale.zip`, and runs the
 unpacked compiled-ZIP host test. `accept_hosted.py` (macOS) runs assembly, source
@@ -233,8 +238,10 @@ support (protocol 2) ships from the first release published after the signed
 pipeline, and every such release is Developer ID signed and notarized
 (`DisplayScale.dmg` and `DisplayScale-signing.json` accompany the ZIP). An
 accepted dependency asset must be exactly `DisplayScale.zip`, containing
-`DisplayScale.4dbase/DisplayScale.4DZ` and external Resources/Libraries, with 4D
-source stripped and compiler-generated completion metadata retained.
+`DisplayScale.4dbase/Contents/Info.plist`,
+`DisplayScale.4dbase/Contents/DisplayScale.4DZ`, and Resources/Libraries under
+`Contents/`, with 4D source stripped and compiler-generated completion metadata
+retained.
 Use a compatible host's Dependency manager GitHub dependency
 `miyako/DisplayScale` and an actually published tag, or copy the unpacked
 `DisplayScale.4dbase` to the host's `Components/`. Dependency-manager download/

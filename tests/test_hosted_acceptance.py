@@ -154,10 +154,10 @@ class HostedAcceptanceTests(unittest.TestCase):
             if arguments[1:3] == [str(helper), "sign"]:
                 archive = self.root / "dist/example-component.zip"
                 with accept_hosted.unpack_for_test(self.root, archive).joinpath(
-                        "Resources/signed-boundary.txt").open("wb") as output:
+                        "Contents/Resources/signed-boundary.txt").open("wb") as output:
                     output.write(b"synthetic signed fixture, not Apple verification")
                 with zipfile.ZipFile(archive, "a") as packed:
-                    packed.writestr("example-component.4dbase/Resources/signed-boundary.txt",
+                    packed.writestr("example-component.4dbase/Contents/Resources/signed-boundary.txt",
                                     b"synthetic signed fixture, not Apple verification")
                 dmg = archive.with_suffix(".dmg")
                 dmg.write_bytes(b"synthetic DMG")
@@ -170,7 +170,7 @@ class HostedAcceptanceTests(unittest.TestCase):
                     "hostValidation": "required-after-signing",
                     "signedFiles": [{"path": path, "sha256": hashlib.sha256(path.encode()).hexdigest(),
                                      "verified": True} for path in (
-                        "Resources/bin/macOS/example-cli", "Libraries/lib4d-arm64.dylib")],
+                        "Contents/Resources/bin/macOS/example-cli", "Contents/Libraries/lib4d-arm64.dylib")],
                     "notarization": {"status": "Accepted",
                                      "submissionUUID": "12345678-1234-4321-8765-123456789abc"},
                     "dmg": {"stapled": True, "validated": True, "sha256": accept_hosted.sha256(dmg)},
@@ -183,9 +183,9 @@ class HostedAcceptanceTests(unittest.TestCase):
         def host(root, tool, component=None, *, signed=None):
             self.host_calls.append(component is not None)
             if len(self.host_calls) == 3:
-                self.assertTrue((component / "Resources/signed-boundary.txt").is_file())
-                self.assertEqual(signed["Resources/bin/macOS/example-cli"],
-                                 hashlib.sha256(b"Resources/bin/macOS/example-cli").hexdigest())
+                self.assertTrue((component / "Contents/Resources/signed-boundary.txt").is_file())
+                self.assertEqual(signed["Contents/Resources/bin/macOS/example-cli"],
+                                 hashlib.sha256(b"Contents/Resources/bin/macOS/example-cli").hexdigest())
             else:
                 self.assertIsNone(signed)
             return {"success": True, "finished": True, "compiled": component is not None}

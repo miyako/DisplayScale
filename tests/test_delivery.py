@@ -3,6 +3,7 @@ import hashlib
 import io
 import json
 import os
+import plistlib
 from pathlib import Path
 import stat
 import struct
@@ -61,6 +62,12 @@ class DeliveryTests(unittest.TestCase):
         repository_environment.start()
         self.addCleanup(repository_environment.stop)
         self.write_config()
+        (self.root / "Info.plist").write_bytes(plistlib.dumps({
+            "CFBundleDisplayName": self.config["repository"],
+            "CFBundleName": self.config["repository"],
+            "CFBundleShortVersionString": self.config["version"],
+            "CFBundleVersion": self.config["version"],
+        }))
         self.component = self.root / "component" / self.config["repository"]
         self.project = self.component / "Project" / "example-component.4DProject"
         self.project.parent.mkdir(parents=True)
@@ -193,7 +200,7 @@ class DeliveryTests(unittest.TestCase):
             archive = self.package(local_development=True)
             self.assertEqual(archive.parent.name, "development")
             with zipfile.ZipFile(archive) as packed:
-                marker = json.loads(packed.read("example-component.4dbase/DEVELOPMENT.json"))
+                marker = json.loads(packed.read("example-component.4dbase/Contents/DEVELOPMENT.json"))
                 self.assertIs(marker["feature_support"], False)
                 self.assertIs(marker["release_ready"], False)
                 self.assertFalse(any("/bin/Windows/" in name for name in packed.namelist()))
@@ -372,9 +379,13 @@ class DeliveryTests(unittest.TestCase):
             archive = self.package(language=language)
             self.assertEqual(archive.name, self.config["repository"] + ".zip")
             with zipfile.ZipFile(archive) as packed:
-                prefix = self.config["repository"] + ".4dbase/"
-                self.assertTrue(all(name.startswith(prefix) for name in packed.namelist()))
+                prefix = self.config["repository"] + ".4dbase/Contents/"
+                root_prefix = self.config["repository"] + ".4dbase/"
+                self.assertTrue(all(name.startswith(root_prefix) for name in packed.namelist()))
                 project_name = prefix + self.config["repository"] + ".4DZ"
+                info = plistlib.loads(packed.read(prefix + "Info.plist"))
+                self.assertEqual(info["CFBundleShortVersionString"], self.config["version"])
+                self.assertEqual(info["CFBundleVersion"], self.config["version"])
                 with zipfile.ZipFile(io.BytesIO(packed.read(project_name))) as project:
                     self.assertIn("Project/" + self.config["repository"] + ".4DProject",
                                   project.namelist())
@@ -548,8 +559,9 @@ class DeliveryTests(unittest.TestCase):
         self.assertEqual(first, self.package().read_bytes())
         with zipfile.ZipFile(io.BytesIO(first)) as archive:
             names = archive.namelist()
-            prefix = "example-component.4dbase/"
-            self.assertTrue(all(name.startswith(prefix) for name in names))
+            prefix = "example-component.4dbase/Contents/"
+            self.assertTrue(all(name.startswith("example-component.4dbase/") for name in names))
+            self.assertIn(prefix + "Info.plist", names)
             self.assertIn(prefix + "example-component.4DZ", names)
             self.assertFalse(any(name.startswith(prefix + "Project/") for name in names))
             with zipfile.ZipFile(io.BytesIO(archive.read(prefix + "example-component.4DZ"))) as packed:
@@ -590,10 +602,10 @@ class DeliveryTests(unittest.TestCase):
         archive = self.package()
         component = package_component.unpack_for_test(self.root, archive)
         self.assertEqual(component, self.root / "build" / "release-test" / "example-component.4dbase")
-        self.assertEqual((component / "Resources/bin/macOS/example-cli").read_bytes(), synthetic_universal())
-        self.assertEqual((component / "Resources/bin/macOS/example-cli").stat().st_mode & 0o777, 0o755)
-        self.assertTrue((component / "example-component.4DZ").is_file())
-        self.assertEqual((component / "Libraries/lib4d-arm64.dylib").stat().st_mode & 0o777, 0o755)
+        self.assertEqual((component / "Contents/Resources/bin/macOS/example-cli").read_bytes(), synthetic_universal())
+        self.assertEqual((component / "Contents/Resources/bin/macOS/example-cli").stat().st_mode & 0o777, 0o755)
+        self.assertTrue((component / "Contents/example-component.4DZ").is_file())
+        self.assertEqual((component / "Contents/Libraries/lib4d-arm64.dylib").stat().st_mode & 0o777, 0o755)
         self.assertFalse((component / "Project").exists())
         stale = component / "stale"
         stale.write_text("previous run", encoding="utf-8")

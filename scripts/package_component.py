@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Package a compiled component as <repository>.4dbase/<repository>.4DZ plus resources.
+"""Package a compiled component as <repository>.4dbase/Contents/ plus resources and Info.plist.
 
 This is an unsigned dependency-manager archive, not a notarized application.
 Project metadata and compiled code are retained, but interpreted methods/classes
@@ -48,8 +48,10 @@ def write_zip(stream, entries):
 
 def validate_resources(component, cli, targets=None):
     targets = tuple(targets) if targets is not None else ("macos-x64", "macos-arm64", "windows-x64")
-    mac = component / "Resources" / "bin" / "macOS" / cli
-    windows = component / "Resources" / "bin" / "Windows" / (cli + ".exe")
+    contents = component / "Contents"
+    root = contents if contents.is_dir() else component
+    mac = root / "Resources" / "bin" / "macOS" / cli
+    windows = root / "Resources" / "bin" / "Windows" / (cli + ".exe")
     paths = ([mac] if any(target.startswith("macos-") for target in targets) else [])
     paths += [windows] if "windows-x64" in targets else []
     for path in paths:
