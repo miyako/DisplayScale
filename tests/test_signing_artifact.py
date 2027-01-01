@@ -432,7 +432,7 @@ class VerifyShippedTests(unittest.TestCase):
 
     def write_zip(self, executable_bytes):
         archive_path = Path(self.temp.name) / "DisplayScale.zip"
-        prefix = "DisplayScale.4dbase/Resources/bin/Windows/"
+        prefix = "DisplayScale.4dbase/Contents/Resources/bin/Windows/"
         with zipfile.ZipFile(archive_path, "w") as archive:
             archive.writestr(prefix + "display-scale.exe", executable_bytes)
             archive.writestr(prefix + "display-scale.exe.signing-evidence.json",
@@ -461,7 +461,7 @@ class VerifyShippedTests(unittest.TestCase):
     def test_requires_the_evidence_member(self):
         archive_path = Path(self.temp.name) / "DisplayScale.zip"
         with zipfile.ZipFile(archive_path, "w") as archive:
-            archive.writestr("DisplayScale.4dbase/Resources/bin/Windows/display-scale.exe",
+            archive.writestr("DisplayScale.4dbase/Contents/Resources/bin/Windows/display-scale.exe",
                              self.signed)
         with self.stub_config():
             with self.assertRaisesRegex(ValueError, "does not contain the signed"):

@@ -233,8 +233,10 @@ support (protocol 2) ships from the first release published after the signed
 pipeline, and every such release is Developer ID signed and notarized
 (`DisplayScale.dmg` and `DisplayScale-signing.json` accompany the ZIP). An
 accepted dependency asset must be exactly `DisplayScale.zip`, containing
-`DisplayScale.4dbase/DisplayScale.4DZ` and external Resources/Libraries, with 4D
-source stripped and compiler-generated completion metadata retained.
+`DisplayScale.4dbase/Contents/Info.plist`,
+`DisplayScale.4dbase/Contents/DisplayScale.4DZ`, and Resources/Libraries under
+`Contents/`, with 4D source stripped and compiler-generated completion metadata
+retained.
 Use a compatible host's Dependency manager GitHub dependency
 `miyako/DisplayScale` and an actually published tag, or copy the unpacked
 `DisplayScale.4dbase` to the host's `Components/`. Dependency-manager download/

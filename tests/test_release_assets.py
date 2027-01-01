@@ -191,7 +191,7 @@ class ReleaseAssetsTests(unittest.TestCase):
                     "sha256": self.report["artifact"]["sha256"]},
             "signedFiles": [{"path": path, "sha256": hashlib.sha256(path.encode()).hexdigest(),
                              "verified": True} for path in (
-                "Resources/bin/macOS/example-cli", "Libraries/lib4d-arm64.dylib")],
+                "Contents/Resources/bin/macOS/example-cli", "Contents/Libraries/lib4d-arm64.dylib")],
         }
         signing = dmg.with_name(name + "-signing.json")
         signing.write_text(json.dumps(proof))
